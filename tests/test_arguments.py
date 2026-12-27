@@ -114,3 +114,41 @@ def test_known_server_name_still_works_even_if_remote_or_already_tethered(tmp_pa
     assert r.returncode == 0 and "remote server" in r.stdout
     r = _cli("unwrap", "--file", str(cfg), "--server", "a")  # exists, just not tethered
     assert r.returncode == 0 and "Nothing to do" in r.stdout
+
+
+# --- durations written into client configs must be ones `run` accepts back -------------------
+
+
+@pytest.mark.parametrize("seconds", [1e6, 1_234_567.0, 1e-5, 1e-7, 0.0001234567, 259_201.0, 123_456_789.123])
+def test_fmt_duration_never_uses_exponent_notation(seconds: float) -> None:
+    # `{:g}` printed 1000000 as '1e+06s'; `run --idle 1e+06s` is "not a duration".
+    from mcp_tether.cli import fmt_duration, parse_duration
+
+    text = fmt_duration(seconds)
+    assert "e" not in text.lower()
+    assert parse_duration(text) == pytest.approx(seconds, rel=1e-6)
+
+
+@pytest.mark.parametrize("value", ["1000000", "0.00001", "1234567"])
+def test_wrap_writes_durations_that_run_accepts(tmp_path, value: str) -> None:  # type: ignore[no-untyped-def]
+    # Before: wrap --idle 1000000 wrote "1e+06s" into the client config, and the client's next
+    # restart launched `mcp-tether run --idle 1e+06s ...`, which exits 2 before starting the server.
+    import json
+
+    cfg = tmp_path / "c.json"
+    cfg.write_text(_CONFIG)
+    r = _cli("wrap", "--file", str(cfg), "--server", "a", "--idle", value, "--grace", value,
+             "--write", "--tether-command", sys.executable)
+    assert r.returncode == 0, r.stderr
+    args = json.loads(cfg.read_text())["mcpServers"]["a"]["args"]
+    assert args[0] == "run"
+    sep = args.index("--")
+    probe = _cli("run", *args[1:sep], "--", sys.executable, "-c", "pass")
+    assert probe.returncode == 0, probe.stderr
+
+
+def test_absurdly_long_number_is_not_a_duration() -> None:
+    # float("9" * 400) is inf: --grace inf would never close the server, and wrap would write "infs".
+    r = _cli("run", "--grace", "9" * 400, "--", sys.executable, "-c", "pass")
+    assert r.returncode == 2
+    assert "not a duration" in r.stderr

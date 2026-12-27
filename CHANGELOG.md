@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.1.4 (2026-12-27)
+
+- `wrap --idle N` / `--grace N` wrote the value with `{:g}`, so `--idle 1000000` became `1e+06s`,
+  `--idle 0.00001` became `1e-05s` and `--idle 1234567` became `1.23457e+06s` (precision lost too).
+  `mcp-tether run` refuses exponent notation ("not a duration"), so the next client restart would
+  have launched every wrapped server into an exit-2 usage error. Durations are now written as plain
+  decimal digits that `run` accepts back.
+- A duration so long it overflows to infinity (`--grace` followed by 400 nines) is "not a duration"
+  instead of a grace period that never ends.
+- `tests/test_arguments.py` +11 tests (10 fail on 0.1.3, including a wrap-then-run round trip);
+  115 in total.
+
 ## 0.1.3 (2026-12-14)
 
 - `wrap` no longer rewrites an entry whose shape is wrong. A string `args` (`"args": "-y pkg"`)

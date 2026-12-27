@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import re
 import shlex
 import shutil
 import sys
 import tomllib
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -25,9 +27,11 @@ def parse_duration(text: str) -> float:
     m = _DURATION.match(text)
     if not m:
         raise argparse.ArgumentTypeError(f"not a duration: {text!r} (try 30s, 10m, 1h)")
-    value = float(m.group(1))
     unit = m.group(2) or "s"
-    return value * {"ms": 0.001, "s": 1.0, "m": 60.0, "h": 3600.0}[unit]
+    value = float(m.group(1)) * {"ms": 0.001, "s": 1.0, "m": 60.0, "h": 3600.0}[unit]
+    if not math.isfinite(value):  # float("9" * 400) is inf: a grace that never ends
+        raise argparse.ArgumentTypeError(f"not a duration: {text[:40]!r} (try 30s, 10m, 1h)")
+    return value
 
 
 def positive_duration(text: str) -> float:
@@ -53,7 +57,9 @@ def fmt_duration(seconds: float) -> str:
         return f"{int(seconds // 3600)}h"
     if seconds >= 60 and seconds % 60 == 0:
         return f"{int(seconds // 60)}m"
-    return f"{seconds:g}s"
+    # Plain decimal digits, never `{:g}`: that prints 1000000 as "1e+06", which parse_duration
+    # (and so `mcp-tether run`) refuses, and a client config would hold an unusable value.
+    return f"{Decimal(repr(seconds)).normalize():f}s"
 
 
 # --------------------------------------------------------------------------- run
